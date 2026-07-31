@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: alignrx
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ALIGNRX_BRAND
+        value: Eliquis
+      - key: ALIGNRX_STATE
+        value: OH
+      # Set to 0 once the real CMS extract is baked in or on a persistent disk,
+      # so the app refuses to serve synthetic numbers in production.
+      - key: ALIGNRX_ALLOW_SYNTHETIC
+        value: "1"

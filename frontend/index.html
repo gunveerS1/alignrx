@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlignRx &mdash; Field Force Territory Alignment</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">Rx</span>
+    <div>
+      <h1>AlignRx</h1>
+      <p class="tagline">Field-force territory alignment on CMS Medicare Part D data</p>
+    </div>
+  </div>
+  <div id="source-badge" class="badge badge-loading">loading dataset&hellip;</div>
+</header>
+
+<main class="layout">
+
+  <aside class="panel controls">
+    <h2>Scenario</h2>
+
+    <label class="control">
+      <span class="control-label">Field reps <b id="reps-value">15</b></span>
+      <input type="range" id="reps" min="4" max="40" step="1" value="15">
+      <span class="hint">How many territories to carve the state into.</span>
+    </label>
+
+    <label class="control">
+      <span class="control-label">Workload tolerance <b id="tol-value">5%</b></span>
+      <input type="range" id="tol" min="2" max="40" step="1" value="5">
+      <span class="hint">
+        Maximum a rep's call load may deviate from the average. Tighten for
+        equity, loosen to cut driving.
+      </span>
+    </label>
+
+    <button id="run" class="primary">Re-run alignment</button>
+
+    <h2 class="mt">Versus manual alignment</h2>
+    <p class="hint mb">
+      Baseline = equal-headcount geographic strips, the status quo most teams
+      start from.
+    </p>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <span class="kpi-label">Travel per call</span>
+        <span class="kpi-value" id="kpi-travel">&mdash;</span>
+        <span class="kpi-delta" id="kpi-travel-delta"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Workload spread (CV)</span>
+        <span class="kpi-value" id="kpi-cv">&mdash;</span>
+        <span class="kpi-delta" id="kpi-cv-delta"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Heaviest ÷ lightest</span>
+        <span class="kpi-value" id="kpi-ratio">&mdash;</span>
+        <span class="kpi-delta" id="kpi-ratio-sub"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Distance saved / cycle</span>
+        <span class="kpi-value" id="kpi-saved">&mdash;</span>
+        <span class="kpi-delta">km across all reps</span>
+      </div>
+    </div>
+
+    <h2 class="mt">Dataset</h2>
+    <dl class="facts" id="facts"></dl>
+  </aside>
+
+  <section class="panel map-panel">
+    <div class="panel-head">
+      <h2>Territories</h2>
+      <div class="legend">
+        <span class="legend-item"><i class="dot tier-a-plus"></i>A+</span>
+        <span class="legend-item"><i class="dot tier-a"></i>A</span>
+        <span class="legend-item"><i class="dot tier-b"></i>B</span>
+        <span class="legend-item"><i class="dot tier-c"></i>C</span>
+        <label class="legend-toggle">
+          <input type="checkbox" id="color-by-tier"> colour by priority tier
+        </label>
+      </div>
+    </div>
+    <div id="map"></div>
+    <p class="hint map-note" id="map-note"></p>
+  </section>
+
+</main>
+
+<section class="layout secondary">
+
+  <div class="panel">
+    <h2>Travel / equity frontier</h2>
+    <p class="hint mb">
+      Every point is a feasible alignment. Moving right buys shorter drives by
+      spending workload equity. The manual baseline is plotted for reference &mdash;
+      anything below and left of it is a strict improvement.
+    </p>
+    <canvas id="frontier-chart" height="150"></canvas>
+  </div>
+
+  <div class="panel">
+    <h2>What CMS suppression hides</h2>
+    <p class="hint mb">
+      CMS blanks any beneficiary count below 11. Dropping those rows is the
+      obvious shortcut and it silently deletes the long tail of the market.
+    </p>
+    <dl class="facts" id="suppression"></dl>
+  </div>
+
+</section>
+
+<section class="layout secondary">
+
+  <div class="panel">
+    <h2>Model performance</h2>
+    <p class="hint mb">
+      Validated with GroupKFold on city, never a random split &mdash; prescribers
+      from one city must not straddle train and test, or local market effects
+      leak and the score flatters itself.
+    </p>
+    <dl class="facts" id="model-facts"></dl>
+    <h3>Drivers of prescribing volume</h3>
+    <canvas id="importance-chart" height="170"></canvas>
+  </div>
+
+  <div class="panel">
+    <h2>Highest-opportunity prescribers</h2>
+    <p class="hint mb">
+      Ranked by the gap between the volume their profile implies and what they
+      actually write. Big gap plus big panel equals a call worth making.
+    </p>
+    <div class="table-wrap">
+      <table id="targets">
+        <thead>
+          <tr>
+            <th>Prescriber</th><th>City</th><th>Specialty</th>
+            <th class="num">Claims</th><th class="num">Expected</th>
+            <th class="num">Gap</th><th>Tier</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+</section>
+
+<footer>
+  <p>
+    Data: <a href="https://data.cms.gov/provider-summary-by-type-of-service/medicare-part-d-prescribers"
+    target="_blank" rel="noopener">CMS Medicare Part D Prescribers</a> &mdash; public,
+    de-identified, no patient-level records. AlignRx is an independent portfolio
+    project and is not affiliated with CMS or any pharmaceutical manufacturer.
+  </p>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
