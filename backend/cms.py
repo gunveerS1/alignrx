@@ -30,6 +30,24 @@ PAGE_SIZE = 5000
 MAX_RETRIES = 4
 TIMEOUT = 60
 
+# CMS's edge stalls requests carrying only the bare default headers that
+# requests/urllib3 send (no Accept/Accept-Encoding), presumably as a bot
+# heuristic - the same request with a normal browser-shaped header set
+# returns in well under a second. Without this, every call times out at
+# TIMEOUT and burns through all MAX_RETRIES for nothing.
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    # No "br": requests/urllib3 can't decode Brotli without an extra
+    # dependency, and CMS will happily serve it if we claim to accept it -
+    # silently corrupting every response body.
+    "Accept-Encoding": "gzip, deflate",
+}
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
@@ -42,7 +60,7 @@ def _get(url: str, params: dict[str, Any]) -> Any:
     last_err: Exception | None = None
     for attempt in range(MAX_RETRIES):
         try:
-            resp = requests.get(url, params=params, timeout=TIMEOUT)
+            resp = requests.get(url, params=params, headers=HEADERS, timeout=TIMEOUT)
             resp.raise_for_status()
             return resp.json()
         except Exception as err:  # noqa: BLE001 - retry on anything transient
