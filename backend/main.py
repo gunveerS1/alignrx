@@ -12,10 +12,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -70,6 +71,13 @@ class _State:
 
 
 STATE_CACHE = _State()
+# FastAPI runs sync `def` endpoints in a thread pool, so several requests can
+# land concurrently - e.g. a dashboard page load firing off multiple panel
+# fetches at once. Without this lock, every one of those threads sees
+# STATE_CACHE.scored as None simultaneously and independently reloads and
+# refits the full model in parallel, each competing with the others for CPU.
+# The check-then-fit in get_state() has to be a single critical section.
+_FIT_LOCK = threading.Lock()
 
 
 def _load_rows() -> tuple[list[dict[str, Any]], str, bool]:
@@ -95,22 +103,28 @@ def _load_rows() -> tuple[list[dict[str, Any]], str, bool]:
 
 
 def get_state() -> _State:
-    """Load data and fit the model once, lazily."""
+    """Load data and fit the model once, lazily, even under concurrent requests."""
     if STATE_CACHE.scored is not None:
         return STATE_CACHE
 
-    started = time.time()
-    rows, source, is_real = _load_rows()
-    frame = features.build(rows)
-    potential = model_mod.PotentialModel().fit(frame)
+    with _FIT_LOCK:
+        # Re-check inside the lock: another thread may have finished fitting
+        # while this one was waiting to acquire it.
+        if STATE_CACHE.scored is not None:
+            return STATE_CACHE
 
-    STATE_CACHE.scored = potential.score(frame)
-    STATE_CACHE.metrics = potential.metrics
-    STATE_CACHE.source = source
-    STATE_CACHE.is_real = is_real
-    STATE_CACHE.fitted_at = time.time()
-    log.info("Loaded %d prescribers in %.1fs", len(frame), time.time() - started)
-    return STATE_CACHE
+        started = time.time()
+        rows, source, is_real = _load_rows()
+        frame = features.build(rows)
+        potential = model_mod.PotentialModel().fit(frame)
+
+        STATE_CACHE.scored = potential.score(frame)
+        STATE_CACHE.metrics = potential.metrics
+        STATE_CACHE.source = source
+        STATE_CACHE.is_real = is_real
+        STATE_CACHE.fitted_at = time.time()
+        log.info("Loaded %d prescribers in %.1fs", len(frame), time.time() - started)
+        return STATE_CACHE
 
 
 @app.get("/api/health")
@@ -260,18 +274,8 @@ def align(req: AlignRequest) -> dict[str, Any]:
     return result
 
 
-@app.get("/api/frontier")
-def frontier(
-    k: int = Query(12, ge=1, le=120),
-    points: int = Query(6, ge=3, le=12),
-) -> dict[str, Any]:
-    """
-    Travel / equity efficiency frontier.
-
-    Sweeps the workload tolerance so the business can see the exchange rate
-    between rep equity and windshield time, instead of being handed one
-    alignment and told to trust it.
-    """
+@lru_cache(maxsize=64)
+def _frontier_cached(k: int, points: int) -> dict[str, Any]:
     st = get_state()
     df = st.scored
     assert df is not None
@@ -304,10 +308,32 @@ def frontier(
     }
 
 
+@app.get("/api/frontier")
+def frontier(
+    k: int = Query(12, ge=1, le=120),
+    points: int = Query(6, ge=3, le=12),
+) -> dict[str, Any]:
+    """
+    Travel / equity efficiency frontier.
+
+    Sweeps the workload tolerance so the business can see the exchange rate
+    between rep equity and windshield time, instead of being handed one
+    alignment and told to trust it. The sweep itself is ~6 optimizer runs and
+    costs real time, so - same as /api/align - it's cached by (k, points)
+    rather than recomputed on every page load or refresh.
+    """
+    return _frontier_cached(k, points)
+
+
 @app.get("/api/prescribers")
 def prescribers(
-    tier: str | None = Query(None, description="A+, A, B or C"),
-    territory: int | None = Query(None, ge=0),
+    # Optional[...] rather than `str | None`. FastAPI evaluates these
+    # annotations at import time to build the request schema, and the PEP 604
+    # pipe syntax only exists from Python 3.10. Using it here crashes the
+    # server on startup for anyone on 3.9 - which is still the default
+    # interpreter shipped with macOS Command Line Tools.
+    tier: Optional[str] = Query(None, description="A+, A, B or C"),
+    territory: Optional[int] = Query(None, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     n_territories: int = Query(12, ge=1, le=120),
     tolerance: float = Query(0.15, ge=0.01, le=0.60),
