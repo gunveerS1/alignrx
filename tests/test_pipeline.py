@@ -67,7 +67,7 @@ def test_suppressed_beneficiaries_stay_nan(raw_rows):
 
 
 def test_suppression_rate_is_realistic(frame):
-    """CMS suppresses roughly 55-70% of rows in this therapy area."""
+    """Broad sanity bounds; the real Ohio/Eliquis extract is 41.3% suppressed."""
     assert 0.4 < frame["bene_suppressed"].mean() < 0.8
 
 

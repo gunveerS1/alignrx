@@ -3,12 +3,12 @@ Cleaning, geocoding and feature engineering for CMS prescriber data.
 
 The single most important thing happening in this file is how we handle CMS
 *suppression*. To protect patient privacy CMS blanks out any beneficiary count
-below 11. In the Ohio/Eliquis extract that affects roughly 60% of prescribers.
+below 11. In the Ohio/Eliquis extract that affects about 41% of prescribers.
 
 Dropping those rows would be the obvious move and it would be wrong: suppressed
 prescribers are not missing at random, they are systematically the *small* ones.
 Dropping them biases every downstream estimate upward and would hand the field
-force a target list that ignores most of the market.
+force a target list that is missing about 41% of prescribers.
 
 We instead treat the beneficiary count as **left-censored at 11** and keep every
 row. See model.py for how the censoring is carried into the estimator.

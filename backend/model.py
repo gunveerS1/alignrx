@@ -3,7 +3,7 @@ Two-stage HCP potential model.
 
 Stage 1 - Censored panel imputation
     CMS suppresses any beneficiary count below 11, which hides the panel size
-    for ~60% of prescribers. We fit a gradient-boosted regressor on the
+    for ~41% of prescribers. We fit a gradient-boosted regressor on the
     *observed* rows and then apply the censoring constraint: a suppressed row is
     known to lie in [1, 10], so the prediction is clipped into that interval.
     The blanking is itself information, not just missingness.

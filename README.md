@@ -56,13 +56,14 @@ There are no patient-level records anywhere in this dataset or this project.
 ### The wrinkle that shapes everything
 
 CMS suppresses any beneficiary count below 11 to protect privacy. The field
-comes back blank. In this extract that hits roughly **60% of prescribers**.
+comes back blank. In this extract that hits **41.3% of prescribers** (4,374 of
+10,600).
 
 The tempting move is to drop those rows. It is also wrong, because suppression
 is not random — it is a direct function of the thing being measured. Suppressed
 prescribers are systematically the *small* ones. Drop them and you bias every
-estimate upward and hand the field force a target list with most of the market
-missing. `/api/suppression-impact` quantifies exactly what that shortcut costs.
+estimate upward and leave 41% of prescribers off the target list. They are
+small, though: together they hold about 9.5% of claims. `/api/suppression-impact` quantifies exactly what that shortcut costs.
 
 So suppressed rows are kept, and treated as **left-censored at 11**: the value
 is unknown but is known to lie in [1, 10]. The blanking is information.
@@ -130,13 +131,13 @@ are compared: interval midpoint, naive extrapolation, and the censored EM.
 
 ### What that test actually shows
 
-On the development data the censored EM beats naive extrapolation by ~17%,
-**but a plain interval-midpoint guess beats both.** That is reported rather
+On the real Ohio extract the censored EM beats naive extrapolation by ~49%
+(MAE 4.10 vs 7.98), **but a plain interval-midpoint guess (3.68) beats both.** That is reported rather
 than buried, and it is the honest read: when an interval is only 10 units
 wide, there is very little for a model to add.
 
 The value of the censoring machinery is therefore **not** precision inside
-[1, 10]. It is that ~60% of the market stays in the analysis at all, with a
+[1, 10]. It is that ~41% of prescribers stay in the analysis at all, with a
 defensible value attached, instead of being deleted. Retention is the win;
 in-interval accuracy is a rounding error.
 
